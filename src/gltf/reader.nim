@@ -1550,6 +1550,44 @@ proc splitCubicFloat(channel: var AnimationChannel) =
     channel.valuesFloat[i] = triplets[i * 3 + 1]
     channel.outTangentsFloat[i] = triplets[i * 3 + 2]
 
+proc validateVertices(p: Primitive) =
+  ## Checks that indices and attributes agree with the vertex count. Renderers
+  ## pass them to the GPU, which may read past the end of a shorter buffer.
+  let count = p.points.len
+  for index in p.indices16:
+    assertRaise index.int < count, "Index exceeds vertex count"
+  for index in p.indices32:
+    assertRaise index.int64 < count.int64, "Index exceeds vertex count"
+  template matches(values: untyped, name: string) =
+    assertRaise values.len == 0 or values.len == count,
+      name & " count does not match POSITION"
+  matches(p.normals, "NORMAL")
+  matches(p.tangents, "TANGENT")
+  matches(p.colors, "COLOR_0")
+  matches(p.uvs, "TEXCOORD_0")
+  matches(p.uvs1, "TEXCOORD_1")
+  matches(p.jointIds, "JOINTS_0")
+  matches(p.jointWeights, "WEIGHTS_0")
+  for target in p.morphTargets:
+    matches(target.positionDeltas, "Morph target POSITION")
+    matches(target.normalDeltas, "Morph target NORMAL")
+    matches(target.tangentDeltas, "Morph target TANGENT")
+
+proc validateJoints(node: Node) =
+  ## Checks the joints that a skinned mesh refers to.
+  ## Exporters may leave any number in a joint without weight. Clear those,
+  ## since shaders still look the joint up.
+  if node.skin == nil or node.mesh == nil:
+    return
+  let count = node.skin.joints.len
+  for p in node.mesh.primitives:
+    for i, joints in p.jointIds.mpairs:
+      for k in 0 .. 3:
+        if joints[k].int >= count:
+          assertRaise i < p.jointWeights.len and p.jointWeights[i][k] == 0,
+            "Joint index exceeds skin"
+          joints[k] = 0
+
 proc loadPrimitive(
   primitiveIndex: int,
   primitiveDefs: seq[PrimitiveInfo],
@@ -2001,6 +2039,7 @@ proc loadPrimitive(
       )
     result.morphTargets.add(morphTarget)
 
+  result.validateVertices()
   result.generateTangents()
   result.basePoints = result.points
   result.baseNormals = result.normals
@@ -2882,6 +2921,11 @@ proc loadModelJsonInternal(
         &"Invalid skin joint index {jointId}"
       )
       skin.joints.add(nodes[jointId])
+    assertRaise(
+      skin.inverseBindMatrices.len == 0 or
+      skin.inverseBindMatrices.len >= skin.joints.len,
+      "Skin has fewer inverse bind matrices than joints"
+    )
     if skin.inverseBindMatrices.len == 0:
       skin.inverseBindMatrices.setLen(skin.joints.len)
       for i in 0 ..< skin.inverseBindMatrices.len:
@@ -3175,7 +3219,12 @@ proc loadModelJsonInternal(
 
   var runtimeMaterials = newSeq[seq[Material]](materials.len)
 
+  var visitedNodes = newSeq[bool](nodes.len)
   proc processNode(nodeId: int): Node =
+    assertRaise nodeId >= 0 and nodeId < nodes.len, "Invalid node index"
+    # Nodes form trees. A shared or circular child would recurse without end.
+    assertRaise not visitedNodes[nodeId], "Node has more than one parent"
+    visitedNodes[nodeId] = true
     var n = nodes[nodeId]
     let meshId = nodeMeshes[nodeId]
     let skinId = nodeSkins[nodeId]
@@ -3207,6 +3256,7 @@ proc loadModelJsonInternal(
       n.baseMorphWeights = meshInfo.weights
     if skinId >= 0:
       n.skin = skins[skinId]
+      n.validateJoints()
     if cameraId >= 0:
       n.camera = cameras[cameraId]
 
@@ -3258,6 +3308,8 @@ proc loadModelJsonInternal(
   result.root.baseRot = result.root.rot
   result.root.baseScale = result.root.scale
   for i, scene in scenes:
+    # Scenes may show the same nodes.
+    visitedNodes = newSeq[bool](nodes.len)
     for nodeId in sceneRoots[i]:
       scene.nodes.add(processNode(nodeId))
   # Primitives and mesh instances own separate runtime material copies.

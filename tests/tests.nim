@@ -4,6 +4,7 @@ import
   pixie,
   vmath,
   test_accessor_bounds,
+  test_vertex_references,
   test_meshopt,
   test_mesh_quantization,
   test_tangents,
