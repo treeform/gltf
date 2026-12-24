@@ -130,6 +130,97 @@ proc componentSize(componentType: ComponentType): int =
   of UnsignedIntComponent, FloatComponent:
     4
 
+proc assertRaise(test: bool, msg: string) =
+  ## Raises an exception when a glTF invariant is not met.
+  if not test:
+    raise newException(GltfError, msg)
+
+proc componentCount(kind: AccessorKind): int =
+  ## Returns the number of components in one accessor element.
+  case kind
+  of atSCALAR: 1
+  of atVEC2: 2
+  of atVEC3: 3
+  of atVEC4, atMAT2: 4
+  of atMAT3: 9
+  of atMAT4: 16
+
+proc accessorView(
+  bufferViews: seq[BufferView],
+  accessor: Accessor
+): BufferView =
+  ## Returns the view behind an accessor. Compressed accessors may omit it.
+  assertRaise accessor.bufferView >= 0, "Accessor has no bufferView"
+  bufferViews[accessor.bufferView]
+
+proc validateBufferView(view: BufferView, buffers: seq[string]) =
+  ## Checks that a view stays inside its buffer.
+  assertRaise view.buffer >= 0 and view.buffer < buffers.len,
+    "Invalid bufferView buffer"
+  assertRaise view.byteStride >= 0, "Invalid bufferView byteStride"
+  # Subtract rather than add, so huge values cannot overflow.
+  assertRaise(
+    view.byteOffset >= 0 and view.byteLength >= 0 and
+    view.byteOffset <= buffers[view.buffer].len and
+    view.byteLength <= buffers[view.buffer].len - view.byteOffset,
+    "bufferView range exceeds buffer"
+  )
+
+proc validateElements(
+  bufferViews: seq[BufferView],
+  viewIndex, byteOffset, count, elementSize: int,
+  label: string
+) =
+  ## Checks that count elements starting at byteOffset fit in a view.
+  assertRaise viewIndex >= 0 and viewIndex < bufferViews.len,
+    "Invalid " & label & " bufferView"
+  let
+    view = bufferViews[viewIndex]
+    stride = if view.byteStride > 0: view.byteStride else: elementSize
+  assertRaise byteOffset >= 0 and byteOffset <= view.byteLength,
+    "Invalid " & label & " byteOffset"
+  if count > 0:
+    let available = view.byteLength - byteOffset
+    # Divide rather than multiply, so huge counts cannot overflow.
+    assertRaise(
+      elementSize <= available and
+      count - 1 <= (available - elementSize) div stride,
+      label & " range exceeds bufferView"
+    )
+
+proc validateAccessor(accessor: Accessor, bufferViews: seq[BufferView]) =
+  ## Checks every byte range an accessor can read, before any reader runs.
+  let elementSize =
+    accessor.componentType.componentSize() * accessor.kind.componentCount()
+  assertRaise accessor.count >= 0, "Invalid accessor count"
+  if accessor.bufferView != -1:
+    bufferViews.validateElements(
+      accessor.bufferView,
+      accessor.byteOffset,
+      accessor.count,
+      elementSize,
+      "Accessor"
+    )
+  if accessor.sparse.used:
+    assertRaise(
+      accessor.sparse.count >= 0 and accessor.sparse.count <= accessor.count,
+      "Invalid sparse accessor count"
+    )
+    bufferViews.validateElements(
+      accessor.sparse.indices.bufferView,
+      accessor.sparse.indices.byteOffset,
+      accessor.sparse.count,
+      accessor.sparse.indices.componentType.componentSize(),
+      "Sparse indices"
+    )
+    bufferViews.validateElements(
+      accessor.sparse.values.bufferView,
+      accessor.sparse.values.byteOffset,
+      accessor.sparse.count,
+      elementSize,
+      "Sparse values"
+    )
+
 proc readAccessorComponent(
   accessor: Accessor,
   data: string,
@@ -194,6 +285,8 @@ proc readSparseIndices(
       GltfError,
       "Unsupported sparse index component type"
     )
+  for index in result:
+    assertRaise index < accessor.count, "Sparse index exceeds accessor count"
 
 proc readAccessorFloats(
   accessorIdx: int,
@@ -204,7 +297,7 @@ proc readAccessorFloats(
   ## Reads scalar accessor data as float32 values.
   let
     accessor = accessors[accessorIdx]
-    view = bufferViews[accessor.bufferView]
+    view = bufferViews.accessorView(accessor)
     buffer = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     elemSize = accessor.componentType.componentSize()
@@ -235,7 +328,7 @@ proc readAccessorVec3(
   ## Reads vec3 accessor data.
   let
     accessor = accessors[accessorIdx]
-    view = bufferViews[accessor.bufferView]
+    view = bufferViews.accessorView(accessor)
     buffer = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     componentStride = accessor.componentType.componentSize()
@@ -284,7 +377,7 @@ proc readAccessorQuat(
   ## Reads quaternion accessor data.
   let
     accessor = accessors[accessorIdx]
-    view = bufferViews[accessor.bufferView]
+    view = bufferViews.accessorView(accessor)
     buffer = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     elemSize =
@@ -345,11 +438,6 @@ proc readAccessorQuat(
         quatValue(sparseBuffer, off, 2),
         quatValue(sparseBuffer, off, 3)
       )
-
-proc assertRaise(test: bool, msg: string) =
-  ## Raises an exception when a glTF invariant is not met.
-  if not test:
-    raise newException(GltfError, msg)
 
 type
   MeshInstance = object
@@ -959,7 +1047,7 @@ proc readAccessorVec2(
   ## Reads vec2 accessor data.
   let
     accessor = accessors[accessorIdx]
-    view = bufferViews[accessor.bufferView]
+    view = bufferViews.accessorView(accessor)
     buffer = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     componentStride = accessor.componentType.componentSize()
@@ -997,7 +1085,7 @@ proc readAccessorVec4(
   ## Reads vec4 accessor data.
   let
     accessor = accessors[accessorIdx]
-    view = bufferViews[accessor.bufferView]
+    view = bufferViews.accessorView(accessor)
     buffer = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     componentStride = accessor.componentType.componentSize()
@@ -1047,7 +1135,7 @@ proc readAccessorMat4(
   ## Reads mat4 accessor data.
   let
     accessor = accessors[accessorIdx]
-    view = bufferViews[accessor.bufferView]
+    view = bufferViews.accessorView(accessor)
     buffer = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     stride = if view.byteStride > 0: view.byteStride else: 64
@@ -1085,7 +1173,7 @@ proc readAccessorJointIds(
   ## Reads JOINTS_0 accessor data.
   let
     accessor = accessors[accessorIdx]
-    view = bufferViews[accessor.bufferView]
+    view = bufferViews.accessorView(accessor)
     buffer = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     elemSize =
@@ -1146,7 +1234,7 @@ proc readAccessorWeights(
   ## Reads WEIGHTS_0 accessor data.
   let
     accessor = accessors[accessorIdx]
-    view = bufferViews[accessor.bufferView]
+    view = bufferViews.accessorView(accessor)
     buffer = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     elemSize =
@@ -1689,7 +1777,7 @@ proc loadPrimitive(
   if primInfo.indices >= 0:
     let
       accessor = accessors[primInfo.indices]
-      bufferView = bufferViews[accessor.bufferView]
+      bufferView = bufferViews.accessorView(accessor)
       buffer = buffers[bufferView.buffer]
       start = bufferView.byteOffset + accessor.byteOffset
     if accessor.componentType == UnsignedByteComponent:
@@ -1702,12 +1790,14 @@ proc loadPrimitive(
       assertRaise accessor.kind == atSCALAR, "Unsupported index kind"
       assertRaise bufferView.byteStride == 0, "Unsupported index byteStride"
       result.indices16.setLen(accessor.count)
-      copyMem(result.indices16[0].addr, buffer[start].addr, accessor.count * 2)
+      if accessor.count > 0:
+        copyMem(result.indices16[0].addr, buffer[start].addr, accessor.count * 2)
     elif accessor.componentType == UnsignedIntComponent:
       assertRaise accessor.kind == atSCALAR, "Unsupported index kind"
       assertRaise bufferView.byteStride == 0, "Unsupported index byteStride"
       result.indices32.setLen(accessor.count)
-      copyMem(result.indices32[0].addr, buffer[start].addr, accessor.count * 4)
+      if accessor.count > 0:
+        copyMem(result.indices32[0].addr, buffer[start].addr, accessor.count * 4)
     else:
       raise newException(
         GltfError,
@@ -1751,7 +1841,7 @@ proc loadPrimitive(
   if primInfo.attributes.color0 >= 0:
     let
       accessor = accessors[primInfo.attributes.color0]
-      bufferView = bufferViews[accessor.bufferView]
+      bufferView = bufferViews.accessorView(accessor)
       buffer = buffers[bufferView.buffer]
       start = bufferView.byteOffset + accessor.byteOffset
     if accessor.kind == atVEC4:
@@ -1769,7 +1859,8 @@ proc loadPrimitive(
       elif accessor.componentType == UnsignedByteComponent:
         result.colors.setLen(accessor.count)
         if bufferView.byteStride == 0 or bufferView.byteStride == 4:
-          copyMem(result.colors[0].addr, buffer[start].addr, accessor.count * 4)
+          if accessor.count > 0:
+            copyMem(result.colors[0].addr, buffer[start].addr, accessor.count * 4)
         else:
           let stride = bufferView.byteStride
           for i in 0 ..< accessor.count:
@@ -2033,6 +2124,7 @@ proc loadModelJsonInternal(
       if target notin @[GltfArrayBufferTarget, GltfElementArrayBufferTarget]:
         raise newException(GltfError, &"Invalid bufferView target {target}")
 
+    bufferView.validateBufferView(buffers)
     bufferViews.add(bufferView)
 
   var accessors: seq[Accessor]
@@ -2081,6 +2173,7 @@ proc loadModelJsonInternal(
         GltfError,
         &"Invalid accessor type {accessorKind}"
       )
+    accessor.validateAccessor(bufferViews)
     accessors.add(accessor)
 
   var textures: seq[Texture]
