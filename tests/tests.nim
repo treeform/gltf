@@ -3,6 +3,7 @@ import
   gltf,
   pixie,
   vmath,
+  test_accessor_bounds,
   test_meshopt,
   test_mesh_quantization,
   test_tangents,
