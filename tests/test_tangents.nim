@@ -219,6 +219,26 @@ block mirroredSeam:
     doAssert mesh.points[i].z == mesh.morphTargets[0].positionDeltas[i].z * 0.5'f
   mesh.checkFinite()
 
+block reusedSplitTangents:
+  # One source vertex has three disconnected tangent frames. Later corners
+  # must reuse both the first frame and each of the two split destinations.
+  let mesh = Primitive(mode: TrianglesMode,
+    points: @[vec3(0, 0, 0), vec3(1, 0, 0), vec3(0, 1, 0),
+      vec3(0, 1, 0), vec3(-1, 0, 0), vec3(-1, 0, 0), vec3(0, -1, 0)],
+    uvs: @[vec2(0, 0), vec2(1, 0), vec2(0, 1),
+      vec2(1, 0), vec2(0, 1), vec2(1, 0), vec2(0, 1)],
+    indices32: @[0'u32, 1, 2, 0, 3, 4, 0, 5, 6,
+      0, 3, 4, 0, 1, 2, 0, 5, 6])
+  for i in 0 ..< mesh.points.len:
+    mesh.normals.add(vec3(0, 0, 1))
+  mesh.generateTangents()
+  doAssert mesh.points.len == 9
+  for face, index in [0'u32, 7, 8, 7, 0, 8]:
+    doAssert mesh.indices32[face * 3] == index
+  doAssert mesh.tangents[0] == vec4(1, 0, 0, -1)
+  doAssert mesh.tangents[7] == vec4(0, 1, 0, -1)
+  doAssert mesh.tangents[8] == vec4(-1, 0, 0, -1)
+
 block degenerateUvs:
   let mesh = triangle()
   mesh.uvs = @[vec2(0), vec2(0), vec2(0)]

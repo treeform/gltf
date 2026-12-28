@@ -439,21 +439,25 @@ proc generateTangents*(primitive: Primitive) {.raises: [GltfError].} =
     tangents[i] = vec4(1, 0, 0, 1)
   for corner, original in corners:
     let tangent = generated[corner]
-    let key = (original, [cast[uint32](tangent.x), cast[uint32](tangent.y),
-      cast[uint32](tangent.z), cast[uint32](tangent.w)])
-    if key in splitVertices:
-      indices[corner] = splitVertices.getOrDefault(key)
+    let bits = [cast[uint32](tangent.x), cast[uint32](tangent.y),
+      cast[uint32](tangent.z), cast[uint32](tangent.w)]
+    if not assigned[original.int]:
+      assigned[original.int] = true
+      tangents[original.int] = tangent
+      indices[corner] = original
     else:
-      var destination = original
-      if assigned[original.int]:
-        destination = vertices.len.uint32
-        vertices.add(original.int)
-        tangents.add(tangent)
+      let first = tangents[original.int]
+      # Most corners reuse the original vertex. Compare bits, as the split
+      # table does, so signed zero and any generated NaN payloads stay distinct.
+      if bits == [cast[uint32](first.x), cast[uint32](first.y),
+          cast[uint32](first.z), cast[uint32](first.w)]:
+        indices[corner] = original
       else:
-        assigned[original.int] = true
-        tangents[original.int] = tangent
-      splitVertices[key] = destination
-      indices[corner] = destination
+        let destination = splitVertices.mgetOrPut((original, bits), vertices.len.uint32)
+        if destination == vertices.len.uint32:
+          vertices.add(original.int)
+          tangents.add(tangent)
+        indices[corner] = destination
   primitive.points = remap(primitive.points, vertices)
   primitive.normals = remap(primitive.normals, vertices)
   primitive.uvs = remap(primitive.uvs, vertices)
