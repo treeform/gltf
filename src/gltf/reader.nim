@@ -267,7 +267,7 @@ proc readSparseIndices(
     return
   let
     view = bufferViews[accessor.sparse.indices.bufferView]
-    buffer = buffers[view.buffer]
+    buffer {.cursor.} = buffers[view.buffer]
     start = view.byteOffset + accessor.sparse.indices.byteOffset
   result.setLen(accessor.sparse.count)
   case accessor.sparse.indices.componentType
@@ -295,10 +295,12 @@ proc readAccessorFloats(
   buffers: seq[string]
 ): seq[float32] =
   ## Reads scalar accessor data as float32 values.
+  ## Borrow the immutable backing buffer; a track may use only a few bytes
+  ## from a large model containing thousands of other animation tracks.
   let
     accessor = accessors[accessorIdx]
     view = bufferViews.accessorView(accessor)
-    buffer = buffers[view.buffer]
+    buffer {.cursor.} = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     elemSize = accessor.componentType.componentSize()
     stride = if view.byteStride > 0: view.byteStride else: elemSize
@@ -312,7 +314,7 @@ proc readAccessorFloats(
     let
       indices = readSparseIndices(accessor, bufferViews, buffers)
       sparseView = bufferViews[accessor.sparse.values.bufferView]
-      sparseBuffer = buffers[sparseView.buffer]
+      sparseBuffer {.cursor.} = buffers[sparseView.buffer]
       sparseStart = sparseView.byteOffset + accessor.sparse.values.byteOffset
       sparseStride = elemSize
     for i, dstIndex in indices:
@@ -329,7 +331,7 @@ proc readAccessorVec3(
   let
     accessor = accessors[accessorIdx]
     view = bufferViews.accessorView(accessor)
-    buffer = buffers[view.buffer]
+    buffer {.cursor.} = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     componentStride = accessor.componentType.componentSize()
     elemSize = componentStride * 3
@@ -348,7 +350,7 @@ proc readAccessorVec3(
     let
       indices = readSparseIndices(accessor, bufferViews, buffers)
       sparseView = bufferViews[accessor.sparse.values.bufferView]
-      sparseBuffer = buffers[sparseView.buffer]
+      sparseBuffer {.cursor.} = buffers[sparseView.buffer]
       sparseStart = sparseView.byteOffset + accessor.sparse.values.byteOffset
       sparseStride =
         if sparseView.byteStride > 0: sparseView.byteStride else: elemSize
@@ -378,7 +380,7 @@ proc readAccessorQuat(
   let
     accessor = accessors[accessorIdx]
     view = bufferViews.accessorView(accessor)
-    buffer = buffers[view.buffer]
+    buffer {.cursor.} = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     elemSize =
       case accessor.componentType
@@ -428,7 +430,7 @@ proc readAccessorQuat(
     let
       indices = readSparseIndices(accessor, bufferViews, buffers)
       sparseView = bufferViews[accessor.sparse.values.bufferView]
-      sparseBuffer = buffers[sparseView.buffer]
+      sparseBuffer {.cursor.} = buffers[sparseView.buffer]
       sparseStart = sparseView.byteOffset + accessor.sparse.values.byteOffset
     for i, dstIndex in indices:
       let off = sparseStart + i * elemSize
@@ -953,7 +955,7 @@ proc readDracoPrimitive(
   ## Reads one KHR_draco_mesh_compression primitive.
   let
     view = bufferViews[primInfo.draco.bufferView]
-    buffer = buffers[view.buffer]
+    buffer {.cursor.} = buffers[view.buffer]
     payload = buffer[view.byteOffset ..< view.byteOffset + view.byteLength]
     decoded = decodeDraco(payload, dracoSpecs(primInfo, accessors))
 
@@ -1048,7 +1050,7 @@ proc readAccessorVec2(
   let
     accessor = accessors[accessorIdx]
     view = bufferViews.accessorView(accessor)
-    buffer = buffers[view.buffer]
+    buffer {.cursor.} = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     componentStride = accessor.componentType.componentSize()
     elemSize = componentStride * 2
@@ -1065,7 +1067,7 @@ proc readAccessorVec2(
     let
       indices = readSparseIndices(accessor, bufferViews, buffers)
       sparseView = bufferViews[accessor.sparse.values.bufferView]
-      sparseBuffer = buffers[sparseView.buffer]
+      sparseBuffer {.cursor.} = buffers[sparseView.buffer]
       sparseStart = sparseView.byteOffset + accessor.sparse.values.byteOffset
       sparseStride =
         if sparseView.byteStride > 0: sparseView.byteStride else: elemSize
@@ -1086,7 +1088,7 @@ proc readAccessorVec4(
   let
     accessor = accessors[accessorIdx]
     view = bufferViews.accessorView(accessor)
-    buffer = buffers[view.buffer]
+    buffer {.cursor.} = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     componentStride = accessor.componentType.componentSize()
     elemSize = componentStride * 4
@@ -1105,7 +1107,7 @@ proc readAccessorVec4(
     let
       indices = readSparseIndices(accessor, bufferViews, buffers)
       sparseView = bufferViews[accessor.sparse.values.bufferView]
-      sparseBuffer = buffers[sparseView.buffer]
+      sparseBuffer {.cursor.} = buffers[sparseView.buffer]
       sparseStart = sparseView.byteOffset + accessor.sparse.values.byteOffset
       sparseStride =
         if sparseView.byteStride > 0: sparseView.byteStride else: elemSize
@@ -1136,7 +1138,7 @@ proc readAccessorMat4(
   let
     accessor = accessors[accessorIdx]
     view = bufferViews.accessorView(accessor)
-    buffer = buffers[view.buffer]
+    buffer {.cursor.} = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     stride = if view.byteStride > 0: view.byteStride else: 64
   assertRaise accessor.kind == atMAT4, "Unsupported mat4 accessor kind"
@@ -1174,7 +1176,7 @@ proc readAccessorJointIds(
   let
     accessor = accessors[accessorIdx]
     view = bufferViews.accessorView(accessor)
-    buffer = buffers[view.buffer]
+    buffer {.cursor.} = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     elemSize =
       case accessor.componentType
@@ -1235,7 +1237,7 @@ proc readAccessorWeights(
   let
     accessor = accessors[accessorIdx]
     view = bufferViews.accessorView(accessor)
-    buffer = buffers[view.buffer]
+    buffer {.cursor.} = buffers[view.buffer]
     start = view.byteOffset + accessor.byteOffset
     elemSize =
       case accessor.componentType
@@ -1778,7 +1780,7 @@ proc loadPrimitive(
     let
       accessor = accessors[primInfo.indices]
       bufferView = bufferViews.accessorView(accessor)
-      buffer = buffers[bufferView.buffer]
+      buffer {.cursor.} = buffers[bufferView.buffer]
       start = bufferView.byteOffset + accessor.byteOffset
     if accessor.componentType == UnsignedByteComponent:
       assertRaise accessor.kind == atSCALAR, "Unsupported index kind"
@@ -1842,7 +1844,7 @@ proc loadPrimitive(
     let
       accessor = accessors[primInfo.attributes.color0]
       bufferView = bufferViews.accessorView(accessor)
-      buffer = buffers[bufferView.buffer]
+      buffer {.cursor.} = buffers[bufferView.buffer]
       start = bufferView.byteOffset + accessor.byteOffset
     if accessor.kind == atVEC4:
       if accessor.componentType == FloatComponent:
