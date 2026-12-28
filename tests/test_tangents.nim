@@ -90,6 +90,23 @@ block weldedCorners:
     mesh.uvs.add(source.uvs[index])
   mesh.checkPatch(source.indices32)
 
+block repeatedWeldedIndices:
+  # Mix repeated source indices with duplicate vertices. The first corner can
+  # select the higher duplicate index as its welded representative.
+  let source = curvedPatch()
+  let mesh = Primitive(mode: TrianglesMode)
+  for copy in 0 ..< 2:
+    for i, point in source.points:
+      var position = point
+      if copy == 1 and position.x == 0:
+        position.x = -0.0'f
+      mesh.points.add(position)
+      mesh.normals.add(source.normals[i])
+      mesh.uvs.add(source.uvs[i])
+  for i, index in source.indices32:
+    mesh.indices32.add(index + (if i mod 2 == 0: source.points.len.uint32 else: 0'u32))
+  mesh.checkPatch(source.indices32)
+
 block collapsedUvNeighbor:
   let mesh = triangle()
   mesh.points.add(vec3(1, 1, 0))

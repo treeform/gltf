@@ -64,8 +64,16 @@ proc weld(
 ): seq[int] {.raises: [].} =
   ## Match identical positions, normals and UVs across separate indices.
   var vertices: Table[array[8, uint32], int]
+  # Only allocate a source-index cache when corners outnumber vertices.
+  # Zero means unseen; storing the representative plus one includes vertex 0.
+  var bySource: seq[int]
+  if corners.len > primitive.points.len:
+    bySource = newSeq[int](primitive.points.len)
   result = newSeq[int](corners.len)
   for i, source in corners:
+    if bySource.len > 0 and bySource[source.int] > 0:
+      result[i] = bySource[source.int] - 1
+      continue
     let
       vertex = source.int
       position = primitive.points[vertex]
@@ -79,6 +87,8 @@ proc weld(
       if value != 0:
         key[j] = cast[uint32](value)
     result[i] = vertices.mgetOrPut(key, vertex)
+    if bySource.len > 0:
+      bySource[vertex] = result[i] + 1
 
 proc triangles(
   primitive: Primitive,
